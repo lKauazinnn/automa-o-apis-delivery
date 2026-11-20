@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { AlertTriangle, Check, ImagePlus, KeyRound, Loader2, Plus, Search, Store, Trash2, X } from 'lucide-react'
 import { Botao, BotaoIcone, CampoBusca, Campo, EstadoVazio, Etiqueta, MONO, Rotulo, Selo, useLarguraConteudo } from '../ds'
 import { SimboloPausaFast } from '../Logo'
@@ -234,8 +234,20 @@ function StatusAberta({ s, carregando }) {
   )
 }
 
-export function LojasSecao({ lojas, lojaAtual, verificacaoIfood, verificacao99, statusLojas, lojaForm, setLojaForm, criandoLoja, onCriar, onAtivar, onRemover, onDetalhes }) {
+export function LojasSecao({ lojas, lojaAtual, verificacaoIfood, verificacao99, statusLojas, lojaForm, setLojaForm, criandoLoja, onCriar, onAtivar, onRemover, onDetalhes, apiFetch }) {
   const [formAberto, setFormAberto] = useState(false)
+  // Toda loja pertence a um cliente: a lista vem de /api/clientes (inclui cliente ainda sem loja).
+  const [clientes, setClientes] = useState(null)
+  useEffect(() => {
+    if (!formAberto || clientes) return
+    apiFetch('/clientes')
+      .then((lista) => {
+        setClientes(lista)
+        if (!lojaForm.cliente_id) setLojaForm((f) => ({ ...f, cliente_id: lojaAtual?.cliente?.id || lista[0]?.id || '' }))
+      })
+      .catch(() => setClientes([]))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formAberto])
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -254,6 +266,16 @@ export function LojasSecao({ lojas, lojaAtual, verificacaoIfood, verificacao99, 
           }}
           style={{ ...cartao, borderColor: 'var(--marca-borda)', padding: '18px 20px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14, alignItems: 'end' }}
         >
+          <Campo rotulo="Cliente">
+            <select required className="ds-input" value={lojaForm.cliente_id} onChange={(e) => setLojaForm({ ...lojaForm, cliente_id: e.target.value })}>
+              {!clientes && <option value="">Carregando…</option>}
+              {clientes?.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nome}
+                </option>
+              ))}
+            </select>
+          </Campo>
           <Campo rotulo="Nome da loja">
             <input required className="ds-input" value={lojaForm.nome} onChange={(e) => setLojaForm({ ...lojaForm, nome: e.target.value })} placeholder="ex.: Pampulha" />
           </Campo>
@@ -297,6 +319,7 @@ export function LojasSecao({ lojas, lojaAtual, verificacaoIfood, verificacao99, 
                     <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--t1)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{l.nome || 'Loja sem nome'}</div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
                       <Etiqueta>{PLATAFORMA_LABEL[l.plataforma] || 'iFood'}</Etiqueta>
+                      {l.cliente?.nome && <Etiqueta>{l.cliente.nome}</Etiqueta>}
                       {verificada === true && (
                         <Selo tipo="good" altura={22} icone={<Check size={12} />} style={{ fontSize: 12 }}>
                           verificada no iFood

@@ -179,7 +179,7 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
   const [alterandoStatus, setAlterandoStatus] = useState(null)
 
   const [lojas, setLojas] = useState([])
-  const [lojaForm, setLojaForm] = useState({ nome: '', merchant_id: '', plataforma: 'ifood' })
+  const [lojaForm, setLojaForm] = useState({ nome: '', merchant_id: '', plataforma: 'ifood', cliente_id: '' })
   const [criandoLoja, setCriandoLoja] = useState(false)
   const [lojaId, setLojaId] = useState('')
   // A lista de lojas já respondeu (com sucesso ou não). Até lá não dá pra saber se a loja
@@ -514,7 +514,7 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
         body: JSON.stringify(lojaForm),
       })
       notificar('sucesso', `Loja "${lojaForm.nome}" cadastrada.`)
-      setLojaForm({ nome: '', merchant_id: '', plataforma: 'ifood' })
+      setLojaForm((f) => ({ nome: '', merchant_id: '', plataforma: f.plataforma, cliente_id: f.cliente_id }))
       carregarLojas()
     } catch (e) {
       notificar('erro', e.message)
@@ -2236,6 +2236,7 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
                   setLojaForm={setLojaForm}
                   criandoLoja={criandoLoja}
                   onCriar={handleCriarLoja}
+                  apiFetch={apiFetch}
                   onAtivar={(id) => {
                     setLojaId(id)
                     notificar('sucesso', 'Loja ativa trocada.', { sub: 'Cardápio, pedidos e cozinha agora mostram essa loja.' })
