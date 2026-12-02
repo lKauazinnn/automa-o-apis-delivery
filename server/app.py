@@ -2490,6 +2490,7 @@ def get_pedido_detalhe(pedido_id):
                         "id": i,
                         "quantidade": it.get("qtd", 1),
                         "nome": it.get("nome"),
+                        "codigo_pdv": it.get("codigo_pdv") or "",
                         "preco": it.get("preco"),
                         "complementos": it.get("complementos") or [],
                         "obs": it.get("obs") or "",
@@ -2894,6 +2895,16 @@ def _receita_99(price, promocoes=None):
     return (price.get("order_price") or 0) - subsidio_loja - (price.get("store_charged_delivery_price") or 0)
 
 
+def _codigo_pdv_99(it):
+    """Código PDV de um item/complemento do pedido do 99: app_external_id, senão app_item_id.
+    Item criado no portal sem código vem com app_item_id "0" — trata como vazio."""
+    for campo in ("app_external_id", "app_item_id"):
+        valor = str(it.get(campo) or "").strip()
+        if valor and valor != "0":
+            return valor
+    return ""
+
+
 def _mapear_pedido_99(app_shop_id, data):
     """Converte o payload de pedido do 99 numa linha da tabela `pedidos`.
     Aceita o formato REAL (evento orderNew: data.order_info.*) e o achatado (simulação)."""
@@ -2917,6 +2928,7 @@ def _mapear_pedido_99(app_shop_id, data):
                 "nome": s.get("name") or s.get("nome"),
                 "preco": _centavos(s.get("total_price") or s.get("price") or s.get("preco") or 0),
                 "grupo": s.get("content_name") or s.get("grupo") or "",
+                "codigo_pdv": _codigo_pdv_99(s),
             }
             for s in subs
             if (s.get("name") or s.get("nome"))
@@ -2924,6 +2936,7 @@ def _mapear_pedido_99(app_shop_id, data):
         itens.append(
             {
                 "nome": it.get("name") or it.get("item_name"),
+                "codigo_pdv": _codigo_pdv_99(it),
                 "qtd": it.get("amount") or it.get("count") or 1,
                 "preco": _centavos(it.get("total_price") or it.get("price") or 0),
                 "obs": it.get("remark") or it.get("obs") or "",
@@ -3263,8 +3276,9 @@ def _foto_99(caminho):
 def _exigir_id_99(item_id):
     if not item_id or item_id.startswith(PREFIXO_SEM_ID_99):
         raise ValueError(
-            "Este item não tem \"ID do item\" (app_item_id) cadastrado no 99Food, então a API do 99 "
-            "não deixa pausar nem editar por aqui. Cadastre um ID para ele no portal do 99."
+            "Este item foi criado no portal do 99 e não tem \"ID do item\" (app_item_id): a API do 99 "
+            "só pausa/edita item com ID, e o portal não deixa preencher esse campo. Pause pelo portal "
+            "do 99 ou peça pra subir o cardápio da loja pelo painel (aí todo item ganha ID)."
         )
 
 
@@ -3682,6 +3696,52 @@ def _lojas_do_usuario(papeis=None):
     return lojas
 
 
+def _verificar_e_gravar(loja):
+    """Consulta a plataforma agora e grava em `status_lojas` (dispara o aviso se virou)."""
+    status = verificar_status_loja(loja)
+    try:
+        registrar_status_loja(status)
+    except requests.exceptions.RequestException as exc:
+        logger.warning("Não gravei status da loja %s (rodou a migration 009?): %s", loja["merchant_id"], exc)
+    status.pop("detalhes", None)
+    return {**status, "verificado_em": _agora_iso()}
+
+
+# Sem monitor, o Painel consulta ao vivo só as lojas cujo status gravado é mais velho que isso.
+# O `verificado_em` no Supabase funciona como cache compartilhado entre instâncias da Vercel e
+# usuários — respeita o limite do 99 (shop/detail: 1 chamada/60s por loja, erro 10005).
+IDADE_MAX_STATUS_SEM_MONITOR = 60
+
+
+def _atualizar_status_vencidos(lojas):
+    """Com o monitor parado, reconsulta as lojas com status vencido (ou sem status). Nunca levanta:
+    se algo falhar, o Painel mostra o último estado gravado."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    try:
+        resp = requests.get(
+            f"{SUPABASE_URL}/rest/v1/status_lojas",
+            headers=_supabase_headers(),
+            params={"select": "merchant_id,verificado_em", "merchant_id": _filtro_in(l["merchant_id"] for l in lojas)},
+            timeout=10,
+        )
+        resp.raise_for_status()
+        verificado = {s["merchant_id"]: _iso_para_dt(s.get("verificado_em")) for s in resp.json()}
+    except requests.exceptions.RequestException as exc:
+        logger.warning("visão geral: não li status_lojas pra ver o que venceu: %s", exc)
+        return
+    agora = datetime.now(timezone.utc)
+    vencidas = [
+        l for l in lojas
+        if not verificado.get(l["merchant_id"])
+        or (agora - verificado[l["merchant_id"]]).total_seconds() > IDADE_MAX_STATUS_SEM_MONITOR
+    ]
+    if not vencidas:
+        return
+    with ThreadPoolExecutor(max_workers=min(10, len(vencidas))) as pool:
+        list(pool.map(_verificar_e_gravar, vencidas))
+
+
 @app.get("/api/lojas/status")
 @requer_login
 def get_status_lojas():
@@ -3713,17 +3773,8 @@ def get_status_lojas():
         # grava no Supabase). A ordem do resultado segue a de `lojas`.
         from concurrent.futures import ThreadPoolExecutor
 
-        def verificar_e_gravar(loja):
-            status = verificar_status_loja(loja)
-            try:
-                registrar_status_loja(status)
-            except requests.exceptions.RequestException as exc:
-                logger.warning("Não gravei status da loja %s (rodou a migration 009?): %s", loja["merchant_id"], exc)
-            status.pop("detalhes", None)
-            return {**status, "verificado_em": _agora_iso()}
-
         with ThreadPoolExecutor(max_workers=max(1, min(10, len(lojas)))) as pool:
-            resultado = list(pool.map(verificar_e_gravar, lojas))
+            resultado = list(pool.map(_verificar_e_gravar, lojas))
 
         # Consulta que falhou agora (ex.: limite de 1 chamada/min do 99) mostra o último estado
         # bom gravado, marcado com a hora em que foi verificado, em vez de "sem status".
@@ -3769,6 +3820,11 @@ def get_visao_geral():
     if not lojas:
         return jsonify({"hoje": hoje.isoformat(), "monitor": {"ativo": False, "ultimo_ping": None}, "lojas": []})
     so_minhas = _filtro_in(l["merchant_id"] for l in lojas)
+    ativo, heartbeat = _monitor_ativo()
+    if not ativo:
+        # Sem o worker, ninguém atualiza status_lojas — sem isso o Painel mostrava o estado de
+        # dias atrás (loja aberta e vendendo aparecendo "Fechada pelo resto do dia").
+        _atualizar_status_vencidos(lojas)
     with ThreadPoolExecutor(max_workers=3) as pool:
         f_status = pool.submit(ler, "status_lojas", {"select": "merchant_id,aberta,estado,motivo,verificado_em,mudou_em", "merchant_id": so_minhas})
         f_pausas = pool.submit(ler, "pausas", {"select": "merchant_id,tipo", "encerrada_em": "is.null", "merchant_id": so_minhas, "limit": 5000})
@@ -3812,7 +3868,6 @@ def get_visao_geral():
             "cancelados_hoje": ped["cancelados"] if pedidos is not None else None,
             "faturamento_hoje": round(ped["faturamento"], 2) if (pedidos is not None and loja["papel"] in ("administrador", "gerente")) else None,
         })
-    ativo, heartbeat = _monitor_ativo()
     return jsonify({
         "hoje": hoje.isoformat(),
         "monitor": {"ativo": ativo, "ultimo_ping": (heartbeat or {}).get("ultimo_ping")},

@@ -65,3 +65,5 @@ on conflict (usuario_id, loja_id) do nothing;
 -- Por fim, marque você como super admin (troque o e-mail) — ou pela CLI:
 --   python scripts/gerenciar.py super-admin seu-email@aqui.com
 -- update public.perfis set super_admin = true where email = 'seu-email@aqui.com';
+
+--gerenciamento de usuarios + gerenciamento por lojas/clientes 
