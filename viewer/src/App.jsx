@@ -17,6 +17,7 @@ import { HorarioFuncionamentoModal } from './modals/HorarioFuncionamentoModal'
 import { InterrupcoesModal } from './modals/InterrupcoesModal'
 import { PausaInsumoModal } from './modals/PausaInsumoModal'
 import { PausarModal } from './modals/PausarModal'
+import { ReativarTodasModal } from './modals/ReativarTodasModal'
 import { RupturasModal } from './modals/RupturasModal'
 import { Sidebar } from './Sidebar'
 import { BannerConexao, BarraProgresso, Header, HeaderCelular, NavInferior, Toasts } from './Shell'
@@ -242,6 +243,7 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
   const [toasts, setToasts] = useState([])
   const [confirmacao, setConfirmacao] = useState(null)
   const [levantandoTodas, setLevantandoTodas] = useState(null) // null | { feitas, total }
+  const [reativarTodas, setReativarTodas] = useState(null) // null | { porLoja, avisoSemId }
   const [visaoGeral, setVisaoGeral] = useState({ dados: null, carregando: false, erro: '' })
   const [verificandoLojas, setVerificandoLojas] = useState(false)
   const [rupturasLidas, setRupturasLidas] = useState(null) // { em, porLoja: { merchant_id: { n, erro } } }
@@ -985,33 +987,8 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
       notificar(comFalha.length ? 'aviso' : 'sucesso', [`Nenhuma ruptura${comFalha.length ? ' nas lojas que consegui ler' : ' nas lojas'}.`, avisoSemId, avisoFalha].filter(Boolean).join(' '))
       return
     }
-    const n = tarefas.length
-    setConfirmacao({
-      titulo: `Reativar ${n} ${n === 1 ? 'item' : 'itens'} em todas as lojas?`,
-      mensagem: (
-        <>
-          Tudo que está pausado volta pro cardápio agora, no iFood e no 99.
-          <span style={{ display: 'flex', flexDirection: 'column', gap: 4, margin: '10px 0 0', maxHeight: 260, overflowY: 'auto' }}>
-            {porLoja
-              .filter((r) => r.tarefas.length || r.erro)
-              .map((r) => (
-                <span key={r.loja.merchant_id} style={{ display: 'flex', gap: 8, fontSize: 13 }}>
-                  <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--t1)' }}>{r.loja.nome}</span>
-                  <span className={r.erro ? undefined : 'fonte-mono'} style={{ color: r.erro ? 'var(--bad)' : 'var(--t2)', flexShrink: 0 }}>
-                    {r.erro ? `não li · ${r.erro}` : r.tarefas.length}
-                  </span>
-                </span>
-              ))}
-          </span>
-          {avisoSemId && <span style={{ display: 'block', marginTop: 10, fontSize: 13 }}>{avisoSemId}</span>}
-        </>
-      ),
-      textoConfirmar: `Reativar ${n}`,
-      aoConfirmar: () => {
-        setModalRupturas(false)
-        executarStatusEmLote(tarefas, 'AVAILABLE')
-      },
-    })
+    // Abre a escolha por loja/item (ReativarTodasModal); o lote só roda no "Reativar N" de lá.
+    setReativarTodas({ porLoja, avisoSemId })
   }
 
   // Pausa multicanal: acha o mesmo item nas outras lojas pelo código PDV (é o único identificador
@@ -1843,6 +1820,20 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
             onReativarTodasLojas={prepararReativarTodasLojas}
             onClose={() => setModalRupturas(false)}
             C={C}
+          />
+        )}
+
+        {/* Depois da gaveta de Rupturas no DOM: mesmo z-index, então tem que vir depois pra ficar por cima. */}
+        {reativarTodas && (
+          <ReativarTodasModal
+            porLoja={reativarTodas.porLoja}
+            avisoSemId={reativarTodas.avisoSemId}
+            onClose={() => setReativarTodas(null)}
+            onConfirmar={(tarefas) => {
+              setReativarTodas(null)
+              setModalRupturas(false)
+              executarStatusEmLote(tarefas, 'AVAILABLE')
+            }}
           />
         )}
 
