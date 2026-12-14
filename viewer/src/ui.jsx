@@ -115,6 +115,7 @@ export const ACAO_LABEL = {
   mover_loja_cliente: 'mudou de cliente a loja',
   criar_loja: 'cadastrou a loja',
   remover_loja: 'removeu a loja',
+  renomear_loja: 'renomeou a loja',
   definir_marca: 'atualizou a marca',
   editar_item: 'editou o item',
   editar_opcao: 'editou o complemento',

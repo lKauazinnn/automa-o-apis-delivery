@@ -578,6 +578,33 @@ def criar_loja():
     return jsonify(resp.json()[0]), 201
 
 
+@app.patch("/api/lojas/<loja_id>")
+@requer_super_admin
+def renomear_loja(loja_id):
+    """Troca o nome de exibição da loja (o merchant_id e a plataforma não mudam)."""
+    dados = request.get_json(silent=True) or {}
+    nome = " ".join(str(dados.get("nome", "")).split())
+    if not nome:
+        raise ValueError("Informe o nome da loja.")
+    anterior = str(dados.get("nome_anterior", "")).strip()
+    resp = requests.patch(
+        f"{SUPABASE_URL}/rest/v1/lojas",
+        headers={**_supabase_headers(), "Prefer": "return=representation"},
+        params={"id": f"eq.{loja_id}"},
+        json={"nome": nome},
+        timeout=10,
+    )
+    resp.raise_for_status()
+    if not resp.json():
+        raise ValueError("Loja não encontrada.")
+    loja = resp.json()[0]
+    registrar_auditoria(
+        g.usuario["nome"], "renomear_loja", item_id=loja_id, nome=nome,
+        merchant_id=loja.get("merchant_id"), valor_de=anterior, valor_para=nome,
+    )
+    return jsonify(loja)
+
+
 @app.delete("/api/lojas/<loja_id>")
 @requer_super_admin
 def remover_loja(loja_id):

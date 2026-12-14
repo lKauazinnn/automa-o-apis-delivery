@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from 'react'
-import { AlertTriangle, Check, ImagePlus, KeyRound, Loader2, Plus, Search, Store, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Check, ImagePlus, KeyRound, Loader2, Pencil, Plus, Search, Store, Trash2, X } from 'lucide-react'
 import { Botao, BotaoIcone, CampoBusca, Campo, EstadoVazio, Etiqueta, MONO, Rotulo, Selo, useLarguraConteudo } from '../ds'
 import { SimboloPausaFast } from '../Logo'
 import { contraste, corValida, guardarMarcaEmCache, MARCA_PADRAO, MarcaContext, tokensDaMarca } from '../marca'
@@ -234,8 +234,19 @@ function StatusAberta({ s, carregando }) {
   )
 }
 
-export function LojasSecao({ lojas, lojaAtual, verificacaoIfood, verificacao99, statusLojas, lojaForm, setLojaForm, criandoLoja, onCriar, onAtivar, onRemover, onDetalhes, apiFetch }) {
+export function LojasSecao({ lojas, lojaAtual, verificacaoIfood, verificacao99, statusLojas, lojaForm, setLojaForm, criandoLoja, onCriar, onAtivar, onRemover, onRenomear, onDetalhes, apiFetch }) {
   const [formAberto, setFormAberto] = useState(false)
+  // Renomear inline: { id, nome } da loja em edição.
+  const [editando, setEditando] = useState(null)
+  const [salvandoNome, setSalvandoNome] = useState(false)
+  async function salvarNome(loja) {
+    const nome = editando.nome.trim().replace(/\s+/g, ' ')
+    if (!nome || nome === loja.nome) return setEditando(null)
+    setSalvandoNome(true)
+    const ok = await onRenomear(loja, nome)
+    setSalvandoNome(false)
+    if (ok) setEditando(null)
+  }
   // Toda loja pertence a um cliente: a lista vem de /api/clientes (inclui cliente ainda sem loja).
   const [clientes, setClientes] = useState(null)
   useEffect(() => {
@@ -316,7 +327,34 @@ export function LojasSecao({ lojas, lojaAtual, verificacaoIfood, verificacao99, 
                     <Store size={20} />
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--t1)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{l.nome || 'Loja sem nome'}</div>
+                    {editando?.id === l.id ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          salvarNome(l)
+                        }}
+                        style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                      >
+                        <input
+                          autoFocus
+                          className="ds-input"
+                          value={editando.nome}
+                          disabled={salvandoNome}
+                          onChange={(e) => setEditando({ ...editando, nome: e.target.value })}
+                          onKeyDown={(e) => e.key === 'Escape' && setEditando(null)}
+                          aria-label={`Novo nome de ${l.nome || 'loja'}`}
+                          style={{ flex: 1, minWidth: 0, height: 36, fontSize: 15, fontWeight: 600 }}
+                        />
+                        <BotaoIcone rotulo="Salvar nome" type="submit" disabled={salvandoNome || !editando.nome.trim()}>
+                          {salvandoNome ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
+                        </BotaoIcone>
+                        <BotaoIcone rotulo="Cancelar" disabled={salvandoNome} onClick={() => setEditando(null)}>
+                          <X size={16} />
+                        </BotaoIcone>
+                      </form>
+                    ) : (
+                      <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--t1)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{l.nome || 'Loja sem nome'}</div>
+                    )}
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
                       <Etiqueta>{PLATAFORMA_LABEL[l.plataforma] || 'iFood'}</Etiqueta>
                       {l.cliente?.nome && <Etiqueta>{l.cliente.nome}</Etiqueta>}
@@ -353,6 +391,9 @@ export function LojasSecao({ lojas, lojaAtual, verificacaoIfood, verificacao99, 
                       Detalhes
                     </Botao>
                   )}
+                  <BotaoIcone rotulo={`Renomear ${l.nome || 'loja'}`} onClick={() => setEditando({ id: l.id, nome: l.nome || '' })}>
+                    <Pencil size={16} />
+                  </BotaoIcone>
                   <BotaoIcone rotulo={`Remover ${l.nome || 'loja'}`} perigo onClick={() => onRemover(l)}>
                     <Trash2 size={16} />
                   </BotaoIcone>

@@ -538,6 +538,23 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
     }
   }
 
+  // Devolve true se salvou, pra o cartão sair do modo de edição.
+  async function renomearLoja(loja, nome) {
+    try {
+      const atualizada = await apiFetch(`/lojas/${loja.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nome, nome_anterior: loja.nome || '' }),
+      })
+      setLojas((prev) => prev.map((l) => (l.id === loja.id ? { ...l, nome: atualizada.nome } : l)))
+      notificar('sucesso', `Loja renomeada para "${atualizada.nome}".`)
+      return true
+    } catch (e) {
+      notificar('erro', e.message)
+      return false
+    }
+  }
+
   function pedirConfirmacaoRemoverLoja(loja) {
     setConfirmacao({
       titulo: 'Remover loja?',
@@ -2242,6 +2259,7 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
                     notificar('sucesso', 'Loja ativa trocada.', { sub: 'Cardápio, pedidos e cozinha agora mostram essa loja.' })
                   }}
                   onRemover={pedirConfirmacaoRemoverLoja}
+                  onRenomear={renomearLoja}
                   onDetalhes={abrirDetalhesLoja}
                 />
               )}
