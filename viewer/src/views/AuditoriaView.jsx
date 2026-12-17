@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { ArrowRight, History } from 'lucide-react'
-import { EstadoVazio, MONO, Rotulo } from '../ds'
+import { EstadoVazio, MONO, Rotulo, Segmentado } from '../ds'
 import { descreverAuditoria, iniciaisDe } from '../ui'
+import { RelatorioPausasView } from './RelatorioPausasView'
 
 function rotuloDia(d) {
   const hoje = new Date()
@@ -11,8 +13,33 @@ function rotuloDia(d) {
   return d.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' })
 }
 
+// Histórico: a linha do tempo de tudo que a equipe mudou e o relatório de pausas/despausas.
+export function AuditoriaView({ auditoria, apiFetch, notificar, lojaAtual }) {
+  const [aba, setAba] = useState('linha')
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <Segmentado
+        rotulo="Visão do histórico"
+        valor={aba}
+        onChange={setAba}
+        altura={34}
+        style={{ alignSelf: 'flex-start' }}
+        opcoes={[
+          { valor: 'linha', rotulo: 'Linha do tempo' },
+          { valor: 'pausas', rotulo: 'Relatório de pausas' },
+        ]}
+      />
+      {aba === 'linha' ? (
+        <LinhaDoTempo auditoria={auditoria} />
+      ) : (
+        <RelatorioPausasView apiFetch={apiFetch} notificar={notificar} lojaAtual={lojaAtual} />
+      )}
+    </div>
+  )
+}
+
 // Linha do tempo de tudo que a equipe mudou, agrupada por dia (o mais recente em cima).
-export function AuditoriaView({ auditoria }) {
+function LinhaDoTempo({ auditoria }) {
   const dias = []
   for (const a of auditoria) {
     const d = new Date(a.timestamp)

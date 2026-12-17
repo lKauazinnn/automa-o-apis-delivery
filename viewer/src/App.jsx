@@ -2216,7 +2216,7 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
                 <DesempenhoView apiFetch={apiFetch} notificar={notificar} lojaAtual={lojaAtual} />
               )}
 
-              {view === 'auditoria' && <AuditoriaView auditoria={auditoria} />}
+              {view === 'auditoria' && <AuditoriaView auditoria={auditoria} apiFetch={apiFetch} notificar={notificar} lojaAtual={lojaAtual} />}
 
               {view === 'usuarios' && souSuperAdmin && (
                 <UsuariosSecao

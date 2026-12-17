@@ -1374,6 +1374,36 @@ def get_pausas():
     return jsonify({"pausas": pausas, "reativadas": reativadas, "disponivel": True})
 
 
+@app.get("/api/pausas/relatorio")
+@requer_login
+def get_relatorio_pausas():
+    """Todas as pausas da loja que tocaram o período [de, ate] (instantes ISO com fuso, o front
+    manda meia-noite local): começaram antes do fim e não tinham terminado antes do início.
+    Inclui as ainda ativas. As agregações (ranking, tempo fora do ar) são feitas no front."""
+    merchant_id = _merchant_id()
+    de, ate = _iso_para_dt(request.args.get("de")), _iso_para_dt(request.args.get("ate"))
+    if not de or not ate or de.tzinfo is None or ate.tzinfo is None or de >= ate:
+        return jsonify({"erro": "Informe ?de= e ?ate= como data/hora ISO com fuso, com de < ate."}), 400
+    if not SUPABASE_CONFIGURADO:
+        return jsonify({"pausas": [], "disponivel": False})
+    try:
+        pausas = _pausas_rest(
+            "GET",
+            {
+                "select": "*",
+                "merchant_id": f"eq.{merchant_id}",
+                "pausado_em": f"lt.{ate.isoformat()}",
+                "or": f"(encerrada_em.is.null,encerrada_em.gte.{de.isoformat()})",
+                "order": "pausado_em.desc",
+                "limit": 5000,
+            },
+        )
+    except requests.exceptions.RequestException as exc:
+        logger.warning("Não consegui montar o relatório de pausas: %s", exc)
+        return jsonify({"pausas": [], "disponivel": False})
+    return jsonify({"pausas": pausas, "disponivel": True})
+
+
 # Quem pausa direto no portal/app do parceiro não passa pelo painel, e nem o iFood nem o 99 contam
 # pela API quem foi nem quando (o item vem só com status=pausado). O máximo honesto é: na primeira
 # vez que o painel lê o cardápio e vê o item pausado sem registro, abre uma pausa em nome do

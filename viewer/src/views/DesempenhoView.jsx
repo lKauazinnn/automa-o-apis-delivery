@@ -28,7 +28,7 @@ const min = (v) => (v == null ? '—' : `${String(v).replace('.', ',')} min`)
 const csvNum = (v) => (v == null ? '' : Number(v).toFixed(2).replace('.', ','))
 const pct = (v) => `${String(v ?? 0).replace('.', ',')}%`
 
-function Secao({ titulo, nota, children, style }) {
+export function Secao({ titulo, nota, children, style }) {
   return (
     <section style={{ ...cartao, padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0, ...style }}>
       {(titulo || nota) && (
@@ -42,7 +42,7 @@ function Secao({ titulo, nota, children, style }) {
   )
 }
 
-function Kpi({ rotulo, valor, sub, destaque, carregando }) {
+export function Kpi({ rotulo, valor, sub, destaque, carregando }) {
   return (
     <div style={{ ...cartao, padding: '16px 18px', minWidth: 0 }}>
       <div style={{ fontSize: 13, color: 'var(--t2)', fontWeight: 500 }}>{rotulo}</div>
@@ -56,12 +56,12 @@ function Kpi({ rotulo, valor, sub, destaque, carregando }) {
   )
 }
 
-const gradeKpi = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 12 }
-const gradeDupla = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', gap: 16 }
+export const gradeKpi = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 12 }
+export const gradeDupla = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', gap: 16 }
 
 // Barras verticais de UMA série (cor única). Tooltip ao passar o mouse; o alvo é a coluna
 // inteira, não só a barra, pra dia com valor pequeno também responder.
-function Colunas({ dados, valor, rotuloX, formatar, descricao, altura = 140 }) {
+export function Colunas({ dados, valor, rotuloX, formatar, descricao, altura = 140 }) {
   const [foco, setFoco] = useState(null)
   const mx = Math.max(1, ...dados.map((d) => Number(valor(d) || 0)))
   return (
@@ -90,7 +90,7 @@ function Colunas({ dados, valor, rotuloX, formatar, descricao, altura = 140 }) {
 }
 
 // Ranking horizontal de uma série (motivos, notas, canais): rótulo e valor sempre escritos.
-function Ranking({ linhas, vazio = 'Nada no período.', formatarValor = n0 }) {
+export function Ranking({ linhas, vazio = 'Nada no período.', formatarValor = n0 }) {
   const mx = Math.max(1, ...linhas.map((l) => Number(l.valor || 0)))
   if (!linhas.length) return <div style={{ fontSize: 13, color: 'var(--t3)' }}>{vazio}</div>
   return (
@@ -108,7 +108,7 @@ function Ranking({ linhas, vazio = 'Nada no período.', formatarValor = n0 }) {
   )
 }
 
-function Tabela({ colunas, linhas, vazio }) {
+export function Tabela({ colunas, linhas, vazio }) {
   if (!linhas.length) return <div style={{ fontSize: 13, color: 'var(--t3)' }}>{vazio}</div>
   return (
     <div style={{ overflowX: 'auto' }}>
