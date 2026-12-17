@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Download, FileText, Loader2, PauseCircle, RefreshCw } from 'lucide-react'
 import { Botao, CampoBusca, EstadoVazio, Esqueleto, MONO, Segmentado, Selo } from '../ds'
 import { baixarCsv, br, diaCurto, isoLocal, periodoPreset } from '../periodo'
-import { dataHoraCurta, normalizar, pausaDoPortal } from '../pausas'
+import { dataHoraCurta, normalizar, pausaDoPortal, uniaoMinutos } from '../pausas'
 import { MarcaContext } from '../marca'
 import { Colunas, Kpi, Ranking, Secao, Tabela, gradeDupla, gradeKpi } from './DesempenhoView'
 
@@ -36,16 +36,20 @@ function comoVoltou(p) {
   return 'Reativado pelo painel'
 }
 
-const contar = (lista, chave, peso = () => 1) => {
+// Agrupa por chave: `valor` = nº de pausas; `minutos` = tempo (sem dupla contagem) em que o grupo
+// teve algo fora do cardápio dentro do período.
+const contar = (lista, chave) => {
   const mapa = new Map()
   for (const x of lista) {
     const k = chave(x)
-    const atual = mapa.get(k) || { chave: k, rotulo: k, valor: 0, minutos: 0 }
-    atual.valor += peso(x)
-    atual.minutos += x.minNoPeriodo
+    const atual = mapa.get(k) || { chave: k, rotulo: k, valor: 0, lista: [] }
+    atual.valor += 1
+    atual.lista.push(x)
     mapa.set(k, atual)
   }
-  return [...mapa.values()].sort((a, b) => b.valor - a.valor)
+  return [...mapa.values()]
+    .map(({ lista: l, ...r }) => ({ ...r, minutos: uniaoMinutos(l) }))
+    .sort((a, b) => b.valor - a.valor || b.minutos - a.minutos)
 }
 
 export function RelatorioPausasView({ apiFetch, notificar, lojaAtual }) {
@@ -91,12 +95,16 @@ export function RelatorioPausasView({ apiFetch, notificar, lojaAtual }) {
     return pausas.map((p) => {
       const ini = new Date(p.pausado_em).getTime()
       const fim = p.encerrada_em ? new Date(p.encerrada_em).getTime() : agora
-      const minNoPeriodo = Math.max(0, (Math.min(fim, ate.getTime(), agora) - Math.max(ini, de.getTime())) / 60000)
+      const iniP = Math.max(ini, de.getTime())
+      const fimP = Math.min(fim, ate.getTime(), agora)
+      const minNoPeriodo = Math.max(0, (fimP - iniP) / 60000)
       return {
         ...p,
         portal: pausaDoPortal(p),
         minTotal: (fim - ini) / 60000,
         minNoPeriodo,
+        iniP,
+        fimP,
         iniciouNoPeriodo: ini >= de.getTime() && ini < ate.getTime(),
         voltouNoPeriodo: !!p.encerrada_em && fim >= de.getTime() && fim < ate.getTime(),
       }
@@ -116,7 +124,8 @@ export function RelatorioPausasView({ apiFetch, notificar, lojaAtual }) {
   const iniciadas = filtradas.filter((p) => p.iniciouNoPeriodo)
   const reativadas = filtradas.filter((p) => p.voltouNoPeriodo)
   const ativas = filtradas.filter((p) => !p.encerrada_em)
-  const minutosFora = filtradas.reduce((s, p) => s + p.minNoPeriodo, 0)
+  const minutosFora = uniaoMinutos(filtradas) // tempo real com algum item fora
+  const somaItemAItem = filtradas.reduce((s, p) => s + p.minNoPeriodo, 0)
   const nomeItem = (p) => `${p.nome || p.alvo_id}${p.tipo === 'opcao' ? ' (complemento)' : ''}`
   const itensDistintos = new Set(filtradas.map((p) => `${p.tipo}:${p.alvo_id}`)).size
 
@@ -135,7 +144,10 @@ export function RelatorioPausasView({ apiFetch, notificar, lojaAtual }) {
   }
 
   const rankItens = contar(filtradas, nomeItem).slice(0, 10).map((l) => ({ ...l, extra: duracao(l.minutos) }))
-  const rankTempo = contar(filtradas, nomeItem, (p) => p.minNoPeriodo).slice(0, 10)
+  const rankTempo = contar(filtradas, nomeItem)
+    .sort((a, b) => b.minutos - a.minutos)
+    .slice(0, 10)
+    .map((l) => ({ ...l, valor: l.minutos }))
   const rankQuem = contar(filtradas, (p) => p.pausado_por || 'Desconhecido').slice(0, 8)
   const rankMotivo = contar(filtradas, (p) => (p.motivo || '').trim() || 'Sem motivo informado').slice(0, 8)
   const rankVolta = contar(filtradas, comoVoltou)
@@ -185,6 +197,7 @@ export function RelatorioPausasView({ apiFetch, notificar, lojaAtual }) {
           reativacoes: reativadas.length,
           automaticas: reativadas.filter((p) => p.encerrada_por === 'automático').length,
           tempoFora: minutosFora,
+          somaItemAItem,
           ativas: ativas.length,
         },
         dias,
@@ -307,7 +320,7 @@ export function RelatorioPausasView({ apiFetch, notificar, lojaAtual }) {
           <div style={gradeKpi}>
             <Kpi carregando={carregando} rotulo="Pausas no período" valor={n0(iniciadas.length)} sub={`${n0(itensDistintos)} itens diferentes`} />
             <Kpi carregando={carregando} rotulo="Reativações" valor={n0(reativadas.length)} sub={`${n0(reativadas.filter((p) => p.encerrada_por === 'automático').length)} automáticas (fim do prazo)`} />
-            <Kpi carregando={carregando} rotulo="Tempo fora do cardápio" valor={duracao(minutosFora)} sub="soma de todos os itens, dentro do período" />
+            <Kpi carregando={carregando} rotulo="Tempo com item fora do cardápio" valor={duracao(minutosFora)} sub={itensDistintos > 1 && somaItemAItem - minutosFora >= 1 ? `somando item a item: ${duracao(somaItemAItem)}` : 'dentro do período'} />
             <Kpi carregando={carregando} rotulo="Ainda pausados agora" valor={n0(ativas.length)} destaque={ativas.length ? 'var(--warn)' : undefined} sub={ativas.length ? 'veja em Rupturas' : 'nada fora do ar'} />
           </div>
 

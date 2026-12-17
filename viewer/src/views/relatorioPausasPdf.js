@@ -70,7 +70,7 @@ const dataHoraCurta = (iso) =>
 /**
  * dados: {
  *   loja, marca: {nome, cor, logo}, rotuloPeriodo, inicio, fim, filtros: string[],
- *   kpis: {pausas, itens, reativacoes, automaticas, tempoFora, ativas},
+ *   kpis: {pausas, itens, reativacoes, automaticas, tempoFora (sem dupla contagem), somaItemAItem, ativas},
  *   dias: [{dia:'AAAA-MM-DD', pausas, reativacoes}],
  *   rankings: {itens, tempo, quem, motivos, volta}: [{rotulo, valor, minutos}],
  *   pausas: [...linhas enriquecidas, com minTotal, minNoPeriodo, portal],
@@ -125,7 +125,7 @@ export async function gerarPdfPausas(dados) {
   // ───────────── frase de resumo
   const k = dados.kpis
   const frase = k.pausas
-    ? `No período, ${k.itens} ${k.itens === 1 ? 'item foi pausado' : 'itens diferentes foram pausados'} ${k.pausas} ${k.pausas === 1 ? 'vez' : 'vezes'} e somaram ${duracao(k.tempoFora)} fora do cardápio. ${k.reativacoes} ${k.reativacoes === 1 ? 'voltou' : 'voltaram'} ao cardápio${k.automaticas ? ` (${k.automaticas} automaticamente, no fim do prazo)` : ''}${k.ativas ? ` e ${k.ativas} ${k.ativas === 1 ? 'continua pausado' : 'continuam pausados'} agora.` : ', e nada está pausado agora.'}`
+    ? `No período, ${k.itens} ${k.itens === 1 ? 'item foi pausado' : 'itens diferentes foram pausados'} ${k.pausas} ${k.pausas === 1 ? 'vez' : 'vezes'} e a loja teve item fora do cardápio por ${duracao(k.tempoFora)}${k.itens > 1 && k.somaItemAItem - k.tempoFora >= 1 ? ` (somando item a item, ${duracao(k.somaItemAItem)}, porque havia itens pausados ao mesmo tempo)` : ''}. ${k.reativacoes} ${k.reativacoes === 1 ? 'voltou' : 'voltaram'} ao cardápio${k.automaticas ? ` (${k.automaticas} automaticamente, no fim do prazo)` : ''}${k.ativas ? ` e ${k.ativas} ${k.ativas === 1 ? 'continua pausado' : 'continuam pausados'} agora.` : ', e nada está pausado agora.'}`
     : 'Nenhuma pausa no período com os filtros escolhidos.'
   ink(COR.ink)
   fonte(11)
@@ -137,7 +137,7 @@ export async function gerarPdfPausas(dados) {
   const kpis = [
     { r: 'Pausas no período', v: String(k.pausas), s: `${k.itens} itens diferentes` },
     { r: 'Reativações', v: String(k.reativacoes), s: `${k.automaticas} automáticas` },
-    { r: 'Tempo fora do cardápio', v: duracao(k.tempoFora), s: 'soma no período' },
+    { r: 'Com item fora do cardápio', v: duracao(k.tempoFora), s: k.itens > 1 && k.somaItemAItem - k.tempoFora >= 1 ? `item a item: ${duracao(k.somaItemAItem)}` : 'dentro do período' },
     { r: 'Ainda pausados', v: String(k.ativas), s: k.ativas ? 'fora do ar agora' : 'nada fora do ar', alerta: k.ativas > 0 },
   ]
   const gap = 4
@@ -329,7 +329,7 @@ export async function gerarPdfPausas(dados) {
   // ───────────── notas
   const notas = [
     '* Pausa feita fora do painel (no portal/app do iFood ou do 99): a plataforma não informa quem pausou nem a hora exata, então vale a hora em que o painel detectou a mudança.',
-    '"Tempo fora do cardápio" soma o tempo de cada pausa que caiu dentro do período; pausas ainda ativas contam até agora.',
+    'Tempo fora do cardápio: conta o período em que havia pelo menos um item pausado, sem somar duas vezes itens pausados ao mesmo tempo; pausas ainda ativas contam até agora. A soma item a item aparece à parte.',
   ]
   fonte(7.5)
   const lN = notas.flatMap((x) => doc.splitTextToSize(t(x), largura))

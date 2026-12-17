@@ -163,3 +163,22 @@ export function dataHoraCurta(iso) {
   if (d.toDateString() === new Date().toDateString()) return horaCurta(iso)
   return `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${horaCurta(iso)}`
 }
+
+// Minutos em que PELO MENOS UMA das pausas estava ativa (junta os intervalos que se sobrepõem).
+// 7 itens pausados juntos das 10h às 20h30 = 10h30, não 7 × 10h30. Cada pausa traz
+// iniP/fimP já recortados ao período.
+export function uniaoMinutos(lista) {
+  const iv = lista.filter((p) => p.fimP > p.iniP).map((p) => [p.iniP, p.fimP]).sort((a, b) => a[0] - b[0])
+  let total = 0
+  let ini = null
+  let fim = null
+  for (const [a, b] of iv) {
+    if (fim == null || a > fim) {
+      if (fim != null) total += fim - ini
+      ini = a
+      fim = b
+    } else if (b > fim) fim = b
+  }
+  if (fim != null) total += fim - ini
+  return total / 60000
+}
