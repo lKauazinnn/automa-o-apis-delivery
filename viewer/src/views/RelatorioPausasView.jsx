@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Download, PauseCircle, RefreshCw } from 'lucide-react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, Download, FileText, Loader2, PauseCircle, RefreshCw } from 'lucide-react'
 import { Botao, CampoBusca, EstadoVazio, Esqueleto, MONO, Segmentado, Selo } from '../ds'
 import { baixarCsv, br, diaCurto, isoLocal, periodoPreset } from '../periodo'
 import { dataHoraCurta, normalizar, pausaDoPortal } from '../pausas'
+import { MarcaContext } from '../marca'
 import { Colunas, Kpi, Ranking, Secao, Tabela, gradeDupla, gradeKpi } from './DesempenhoView'
 
 // Relatório do que foi pausado/despausado na loja num período, a partir da tabela `pausas`
@@ -55,6 +56,8 @@ export function RelatorioPausasView({ apiFetch, notificar, lojaAtual }) {
   const [pausas, setPausas] = useState([])
   const [erro, setErro] = useState('')
   const [carregando, setCarregando] = useState(true)
+  const [gerandoPdf, setGerandoPdf] = useState(false)
+  const { marca } = useContext(MarcaContext)
   const apiFetchRef = useRef(apiFetch)
   apiFetchRef.current = apiFetch
 
@@ -161,6 +164,42 @@ export function RelatorioPausasView({ apiFetch, notificar, lojaAtual }) {
     ])
   }
 
+  async function exportarPdf() {
+    setGerandoPdf(true)
+    try {
+      const { gerarPdfPausas } = await import('./relatorioPausasPdf')
+      const filtros = []
+      if (origem === 'painel') filtros.push('só pausas pelo painel')
+      if (origem === 'portal') filtros.push('só pausas fora do painel')
+      if (busca.trim()) filtros.push(`busca "${busca.trim()}"`)
+      await gerarPdfPausas({
+        loja: lojaAtual?.nome || 'Loja',
+        marca,
+        rotuloPeriodo: periodo.inicio === periodo.fim ? new Date(de).toLocaleDateString('pt-BR') : `${de.toLocaleDateString('pt-BR')} a ${meiaNoite(periodo.fim).toLocaleDateString('pt-BR')}`,
+        inicio: periodo.inicio,
+        fim: periodo.fim,
+        filtros,
+        kpis: {
+          pausas: iniciadas.length,
+          itens: itensDistintos,
+          reativacoes: reativadas.length,
+          automaticas: reativadas.filter((p) => p.encerrada_por === 'automático').length,
+          tempoFora: minutosFora,
+          ativas: ativas.length,
+        },
+        dias,
+        rankings: { itens: rankItens, tempo: rankTempo, quem: rankQuem, motivos: rankMotivo, volta: rankVolta },
+        pausas: filtradas,
+        duracao,
+        comoVoltou,
+      })
+    } catch (e) {
+      notificar?.('erro', `Não consegui gerar o PDF: ${e.message}`)
+    } finally {
+      setGerandoPdf(false)
+    }
+  }
+
   const colunas = [
     {
       k: 'item',
@@ -239,6 +278,9 @@ export function RelatorioPausasView({ apiFetch, notificar, lojaAtual }) {
         </Botao>
         <Botao variante="secundario" onClick={exportar} disabled={carregando || !filtradas.length}>
           <Download size={16} /> Exportar CSV
+        </Botao>
+        <Botao variante="primario" onClick={exportarPdf} disabled={carregando || gerandoPdf || !!erro}>
+          {gerandoPdf ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} />} {gerandoPdf ? 'Gerando PDF…' : 'Exportar PDF'}
         </Botao>
       </div>
 
