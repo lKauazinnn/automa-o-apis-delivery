@@ -3394,7 +3394,19 @@ def _montar_grupos_99(v3, apelidos, nomes_pedidos, pausadas):
     """Grupos do v3 no formato de /api/grupos-opcao, com nome/status resolvidos por opção.
     `statusConhecido` False = o 99 não informa o status; vale o que foi pausado pelo painel."""
     itens = v3.get("items") or []
-    so_opcao = {i["app_item_id"]: i for i in itens if i.get("app_item_id") and not i.get("is_sold_separately")}
+    # O 99 aceita ID repetido (ex: "Pepsi Black" e "Pepsi Black Zero" com o mesmo 170). A pausa é por
+    # ID e vale pros dois, então viram uma opção só, com os dois nomes; pausada se algum estiver.
+    so_opcao = {}
+    for i in itens:
+        iid = i.get("app_item_id")
+        if not iid or i.get("is_sold_separately"):
+            continue
+        junto = so_opcao.setdefault(iid, {**i, "nomes": []})
+        if i.get("item_name") and i["item_name"] not in junto["nomes"]:
+            junto["nomes"].append(i["item_name"])
+        if i.get("status") != 1:
+            junto["status"] = i.get("status")
+        junto["item_name"] = " / ".join(junto["nomes"])
     vendidos = {i["app_item_id"]: i for i in itens if i.get("app_item_id") and i.get("is_sold_separately")}
     sem_id = [i for i in itens if not i.get("app_item_id") and not i.get("is_sold_separately")]
     usos = {}

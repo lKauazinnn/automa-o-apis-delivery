@@ -72,6 +72,29 @@ function LinhaOpcao({ opcao, executando, podeNomear, onNomear, onPausar, onReati
   )
 }
 
+// Complementos que batem na busca/filtro, dentro da própria lista de Itens: quem procura "galeto"
+// quer o galeto, não importa se no 99 ele é item ou opção de um grupo.
+const LIMITE_NA_LISTA = 8
+export function ComplementosNaLista({ opcoes, onVerTodos, ...acoes }) {
+  return (
+    <div style={{ borderBottom: '1px solid var(--linha)' }}>
+      <div style={{ padding: '12px 16px 8px', fontSize: 13, fontWeight: 600, color: 'var(--t2)' }}>
+        Complementos <span style={{ fontFamily: MONO, fontSize: 12, fontWeight: 500, color: 'var(--t3)' }}>{opcoes.length}</span>
+      </div>
+      {opcoes.slice(0, LIMITE_NA_LISTA).map((o) => (
+        <LinhaOpcao key={o.id} opcao={o} {...acoes} />
+      ))}
+      {opcoes.length > LIMITE_NA_LISTA && (
+        <div style={{ padding: '10px 16px', borderTop: '1px solid var(--linha)' }}>
+          <Botao variante="secundario" tamanho="sm" onClick={onVerTodos}>
+            Ver os {opcoes.length} complementos
+          </Botao>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // Opções dentro dos grupos do 99 (bebida, acompanhamento, proteína...). Elas não vêm na lista de
 // itens do 99, então sem esta tela ficavam invisíveis no painel.
 export function Complementos99View({ grupos, carregando, erro, busca, onBusca, onRecarregar, executando, podeNomear, onNomear, onPausar, onReativar }) {

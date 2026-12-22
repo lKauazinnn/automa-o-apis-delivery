@@ -144,9 +144,9 @@ export function PausaInsumoModal({ itens, plataforma, apiFetch, onContinuar, onP
             <span style={{ fontFamily: MONO, letterSpacing: 0 }}>{s.lista.length}</span>
           </Rotulo>
           <div style={{ border: '1px solid var(--borda)', borderRadius: 9, overflow: 'hidden' }}>
-            {s.lista.map((a) => (
+            {s.lista.map((a, n) => (
               <OpcaoMarcavel
-                key={a.chave}
+                key={`${a.chave}-${n}`}
                 marcado={marcado(a)}
                 disabled={a.status === 'UNAVAILABLE'}
                 onClick={() => alternar(a)}

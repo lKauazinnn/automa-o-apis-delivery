@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Check, Globe, ImageOff, LayoutGrid, List, Lock, MoreHorizontal, Pause, Pencil, Play, RefreshCw, Search, Tag, Trash2, UserRound, Zap } from 'lucide-react'
 import { Botao, CampoBusca, EstadoVazio, Esqueleto, Interruptor, Marcador, MONO, Segmentado, Selo, seguirLuz, useLarguraConteudo } from '../ds'
-import { bateBusca, normalizar, pausaDoPortal, tempoRestante, termosBusca } from '../pausas'
+import { bateBusca, chavesUnicas, normalizar, pausaDoPortal, tempoRestante, termosBusca } from '../pausas'
 import { iconeDoMotivo, textoQuemPausou } from '../components/MotivoPausa'
 import { MiniaturaItem } from './DashboardView'
 
@@ -407,6 +407,7 @@ export function CatalogoView({
   executando,
   pausasPorItem = {},
   plataforma,
+  complementos = null, // bloco pronto com os complementos do 99 que batem no filtro
 }) {
   const [menuAberto, setMenuAberto] = useState(null)
   const [vista, setVistaEstado] = useState(lerVista)
@@ -418,6 +419,7 @@ export function CatalogoView({
       // sem storage: só não lembra a escolha no próximo acesso
     }
   }
+  const chaves = chavesUnicas(filtrados)
   const temFiltro = busca.trim() !== '' || filtroCategoria !== 'TODAS' || filtroStatus !== 'TODOS'
 
   // Contagens do segmentado respeitam busca + categoria (o que a pessoa veria ao clicar).
@@ -600,6 +602,8 @@ export function CatalogoView({
           </div>
         </div>
 
+        {!erroCarregamento && complementos}
+
         {erroCarregamento ? (
           <EstadoVazio
             icone={<AlertTriangle size={22} />}
@@ -612,7 +616,7 @@ export function CatalogoView({
               </Botao>
             }
           />
-        ) : (
+        ) : complementos && !carregando && filtrados.length === 0 ? null : (
           <div role="table" aria-label="Itens do cardápio" aria-rowcount={filtrados.length}>
             {vista === 'lista' && cabecalho}
 
@@ -659,7 +663,7 @@ export function CatalogoView({
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 16, padding: 20 }}>
                 {filtrados.map((item, idx) => (
                   <CartaoItem
-                    key={item.itemId}
+                    key={chaves[idx]}
                     item={item}
                     idx={idx}
                     busca={busca}
@@ -690,7 +694,7 @@ export function CatalogoView({
                 const descricao = item.descricao && normalizar(item.descricao) !== normalizar(item.nome) ? item.descricao : ''
                 return (
                   <div
-                    key={item.itemId}
+                    key={chaves[idx]}
                     role="row"
                     className={`linha-entra${sel ? '' : ' ds-linha'}`}
                     style={{
@@ -921,6 +925,7 @@ export function CatalogoCelular({
   onReativarSelecionados,
   executando,
   pausasPorItem = {},
+  complementos = null,
   // quanto a lista "come" do padding do <main> para encostar nas bordas (celular) — no tablet, 0
   recuo = { topo: 12, lado: 16 },
 }) {
@@ -932,6 +937,7 @@ export function CatalogoCelular({
   const base = itens.filter((i) => (filtroCategoria === 'TODAS' || i.categoria === filtroCategoria) && bateBusca(i, termos))
   const nPaus = base.filter((i) => i.status !== 'AVAILABLE').length
   const visiveis = filtrados.slice(0, limite)
+  const chaves = chavesUnicas(visiveis)
   const emGrade = largura >= 640 && !erroCarregamento && (carregando || visiveis.length > 0)
   const selItens = itens.filter((i) => selecionados.has(i.itemId))
   const selDisp = selItens.filter((i) => i.status === 'AVAILABLE').length
@@ -995,6 +1001,9 @@ export function CatalogoCelular({
         </div>
       </div>
 
+      {complementos && !erroCarregamento && (
+        <div style={{ margin: `0 ${lado}px`, background: 'var(--card)', border: '1px solid var(--borda)', borderRadius: 12, overflow: 'hidden' }}>{complementos}</div>
+      )}
       <div style={emGrade ? { padding: `0 ${lado}px 16px`, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 10, alignItems: 'start' } : { padding: `0 ${lado}px 16px`, display: 'flex', flexDirection: 'column', gap: 8 }}>
         {erroCarregamento ? (
           <EstadoVazio
@@ -1010,17 +1019,17 @@ export function CatalogoCelular({
           />
         ) : carregando ? (
           Array.from({ length: 6 }).map((_, k) => <Esqueleto key={k} h={72} r={12} />)
-        ) : visiveis.length === 0 ? (
+        ) : visiveis.length === 0 && complementos ? null : visiveis.length === 0 ? (
           <EstadoVazio titulo="Nada encontrado" texto="Tente pelo código PDV ou outra palavra." />
         ) : (
-          visiveis.map((i) => {
+          visiveis.map((i, idx) => {
             const pausado = i.status !== 'AVAILABLE'
             const sel = selecionados.has(i.itemId)
             const pausa = pausasPorItem[i.itemId]
             const r = pausa?.volta_em ? tempoRestante(pausa.volta_em) : null
             const sub = pausado ? [pausa?.motivo, r ? (r.startsWith('em ') ? `volta ${r}` : r) : pausa ? 'até reativar' : 'pelo portal'].filter(Boolean).join(' · ') : null
             return (
-              <div key={i.itemId} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 12, borderRadius: 12, background: sel ? 'var(--marca-suave)' : 'var(--card)', border: `1px solid ${sel ? 'var(--marca-tinta)' : pausado ? 'var(--warn-bd)' : 'var(--borda)'}` }}>
+              <div key={chaves[idx]} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 12, borderRadius: 12, background: sel ? 'var(--marca-suave)' : 'var(--card)', border: `1px solid ${sel ? 'var(--marca-tinta)' : pausado ? 'var(--warn-bd)' : 'var(--borda)'}` }}>
                 {modoSelecao && (
                   <button type="button" role="checkbox" aria-checked={sel} aria-label={`Selecionar ${i.nome}`} onClick={() => onAlternarSelecao(i.itemId)} style={{ width: 44, height: 44, margin: '-6px -4px -6px -6px', border: 0, background: 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <Marcador estado={sel} tamanho={22} />

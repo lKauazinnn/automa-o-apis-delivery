@@ -143,9 +143,9 @@ export function RupturasModal({ pausas, itens, carregando, erro, registroDisponi
           ),
         )}
 
-        {semRegistro.map((i) =>
+        {semRegistro.map((i, n) =>
           linha(
-            i.itemId,
+            `${i.itemId}-${n}`,
             i.nome,
             <>
               <QuemPausou pausa={null} />

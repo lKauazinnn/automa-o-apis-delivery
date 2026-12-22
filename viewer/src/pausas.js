@@ -59,6 +59,18 @@ export function bateBusca(item, termos) {
   return bate(palavrasBusca(`${item.nome || ''} ${item.codigo_pdv || ''} ${item.categoria || ''} ${item.descricao || ''}`), termos)
 }
 
+// Chave de React pra cada item da lista. O itemId sozinho NÃO serve: o cardápio do 99 repete ID
+// (3 "Cheese Burger" com o ID 18) e o React, com chave repetida, deixa cartões velhos presos na
+// tela — a busca por "galeto" mostrava hambúrguer.
+export function chavesUnicas(itens) {
+  const vistas = {}
+  return itens.map((i) => {
+    const base = `${i.itemId}|${i.nome}|${i.categoria}`
+    vistas[base] = (vistas[base] || 0) + 1
+    return `${base}|${vistas[base]}`
+  })
+}
+
 export function bateNoNome(item, termos) {
   return bate(palavrasBusca(`${item.nome || ''} ${item.codigo_pdv || ''}`), termos)
 }

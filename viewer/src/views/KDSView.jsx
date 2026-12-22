@@ -670,10 +670,10 @@ export function KDSView({ apiFetch, C, notificar, setConfirmacao, plataforma, lo
                     <Esqueleto w={90} h={28} r={7} style={{ marginLeft: 'auto' }} />
                   </div>
                 ))
-              : catalogoFiltrado.map((it) => {
+              : catalogoFiltrado.map((it, n) => {
                   const q = escolhidos[it.itemId]?.qtd || 0
                   return (
-                    <div key={it.itemId} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 14px', borderBottom: '1px solid var(--linha)', background: q > 0 ? 'var(--marca-suave)' : 'var(--card)' }}>
+                    <div key={`${it.itemId}-${n}`} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 14px', borderBottom: '1px solid var(--linha)', background: q > 0 ? 'var(--marca-suave)' : 'var(--card)' }}>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 14, fontWeight: 500, color: 'var(--t1)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{it.nome}</div>
                         <div style={{ fontFamily: MONO, fontSize: 12.5, color: 'var(--t3)' }}>{brl(it.preco)}</div>

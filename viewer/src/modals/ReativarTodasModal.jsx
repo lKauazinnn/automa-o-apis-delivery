@@ -94,12 +94,12 @@ export function ReativarTodasModal({ porLoja, avisoSemId, onConfirmar, onClose }
               </div>
               {aberta && (
                 <div style={{ borderTop: '1px solid var(--linha)', paddingLeft: 30 }}>
-                  {r.tarefas.map((t) => {
+                  {r.tarefas.map((t, n) => {
                     const c = chaveDe(r.loja, t)
                     const on = marcados.has(c)
                     return (
                       <OpcaoMarcavel
-                        key={c}
+                        key={`${c}-${n}`}
                         marcado={on}
                         onClick={() => alternar([c], !on)}
                         style={{ ...semFundo, minHeight: 44 }}

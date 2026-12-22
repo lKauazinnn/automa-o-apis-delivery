@@ -331,7 +331,7 @@ export function DashboardView({
                     )}
                     <div style={{ display: 'flex', flexDirection: 'column', background: 'var(--card)', borderRadius: 9 }}>
                       {g.itens.map((i, k) => (
-                        <LinhaPausado key={i.itemId} item={i} pausa={pausasPorItem[i.itemId]} borda={k > 0} executando={executando} onReativar={() => onReativar([alvo(i)])} />
+                        <LinhaPausado key={`${i.itemId}-${k}`} item={i} pausa={pausasPorItem[i.itemId]} borda={k > 0} executando={executando} onReativar={() => onReativar([alvo(i)])} />
                       ))}
                     </div>
                   </div>

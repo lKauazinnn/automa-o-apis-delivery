@@ -177,9 +177,9 @@ export function PausarModal({
         )}
         {resultados.length > 0 && (
           <div style={{ border: '1px solid var(--borda)', borderRadius: 9, overflow: 'hidden' }}>
-            {resultados.map((i) => (
+            {resultados.map((i, n) => (
               <button
-                key={i.itemId}
+                key={`${i.itemId}-${n}`}
                 type="button"
                 onClick={() => adicionar(i)}
                 className="ds-opcao"
