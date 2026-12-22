@@ -143,18 +143,33 @@ def list_items(app_shop_id: str, usar_cache: bool = True, aceitar_reserva: bool 
     return dados
 
 
-def list_items_v3(app_shop_id: str, usar_cache: bool = True) -> dict:
+_V3_RESERVA = 600  # com aceitar_reserva, vale a última leitura de até 10 min se o 99 bloquear
+
+
+def list_items_v3(app_shop_id: str, usar_cache: bool = True, aceitar_reserva: bool = False) -> dict:
     """Cardápio no formato v3 (structs editáveis) — necessário pra EDITAR/salvar item.
     Itens criados via upload v3 só aceitam edição por aqui (o v1/update dá conflito).
-    Cacheado por ~90s pra respeitar o rate-limit do ambiente de teste (2 req/120s)."""
+    Cacheado por ~90s pra respeitar o rate-limit (2 req/120s por loja).
+    `aceitar_reserva`: só pra EXIBIR — se o 99 bloquear (10005), devolve a última leitura (até 10 min)."""
     agora = time.time()
     if usar_cache and app_shop_id in _v3_cache:
         ts, dados = _v3_cache[app_shop_id]
         if agora - ts < _V3_TTL:
             return dados
-    dados = _get("/v3/item/item/list", {"auth_token": get_auth_token(app_shop_id)})
+    try:
+        dados = _get("/v3/item/item/list", {"auth_token": get_auth_token(app_shop_id)})
+    except Exception as exc:
+        guardado = _v3_cache.get(app_shop_id)
+        if aceitar_reserva and "10005" in str(exc) and guardado and agora - guardado[0] < _V3_RESERVA:
+            return guardado[1]
+        raise
     _v3_cache[app_shop_id] = (agora, dados)
     return dados
+
+
+def v3_em_cache(app_shop_id: str) -> bool:
+    guardado = _v3_cache.get(app_shop_id)
+    return bool(guardado) and time.time() - guardado[0] < _V3_TTL
 
 
 def _achar_item_v3(app_shop_id: str, item_id: str) -> dict:

@@ -15,6 +15,7 @@ import { ComboModal } from './modals/ComboModal'
 import { GruposOpcaoModal } from './modals/GruposOpcaoModal'
 import { HorarioFuncionamentoModal } from './modals/HorarioFuncionamentoModal'
 import { InterrupcoesModal } from './modals/InterrupcoesModal'
+import { Complementos99View } from './views/Complementos99View'
 import { PausaInsumoModal } from './modals/PausaInsumoModal'
 import { PausarModal } from './modals/PausarModal'
 import { ReativarTodasModal } from './modals/ReativarTodasModal'
@@ -256,6 +257,9 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
     }
   })
   const [abaCardapio, setAbaCardapio] = useState('itens')
+  // Complementos do 99 da loja atual. `grupos` null = ainda não lidos (o 99 limita as leituras,
+  // então só busca quando a aba abre, na busca ou quando já vêm junto com o cardápio).
+  const [complementos99, setComplementos99] = useState({ loja: null, grupos: null, carregando: false, erro: '' })
   // 'online' | 'reconectando' (1 falha de rede) | 'offline' (2+ seguidas ou navegador sem rede)
   const [conexao, setConexao] = useState(() => (navigator.onLine === false ? 'offline' : 'online'))
   const falhasRede = useRef(0)
@@ -345,11 +349,46 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
       const data = await apiFetch(lojaAtual?.plataforma === '99food' ? '/99food/catalogo' : '/catalogo')
       setItens(data.itens)
       setCategorias(data.categorias)
+      if (data.complementos) setComplementos99({ loja: lojaAtual.merchant_id, grupos: data.complementos, carregando: false, erro: '' })
       carregarPausas(data.itens)
     } catch (e) {
       setErroCarregamento(e.message || 'Não consegui falar com o servidor local. Ele está rodando? (python server/app.py)')
     } finally {
       setCarregando(false)
+    }
+  }
+
+  async function carregarComplementos99() {
+    const loja = lojaAtual?.merchant_id
+    setComplementos99((p) => ({ loja, grupos: p.loja === loja ? p.grupos : null, carregando: true, erro: '' }))
+    try {
+      const grupos = await apiFetch('/99food/complementos')
+      setComplementos99((p) => (p.loja === loja ? { loja, grupos, carregando: false, erro: '' } : p))
+    } catch (e) {
+      setComplementos99((p) => (p.loja === loja ? { ...p, carregando: false, erro: e.message } : p))
+    }
+  }
+
+  // Aplica uma mudança (status/nome) à opção em todos os grupos em que ela aparece.
+  function atualizarOpcoes99(ids, campos) {
+    setComplementos99((p) =>
+      p.grupos ? { ...p, grupos: p.grupos.map((gr) => ({ ...gr, options: gr.options.map((o) => (ids.has(o.id) ? { ...o, ...campos } : o)) })) } : p,
+    )
+  }
+
+  async function nomearComplemento99(opcao, nome) {
+    try {
+      await apiFetch(`/99food/complementos/${encodeURIComponent(opcao.id)}/nome`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nome }),
+      })
+      atualizarOpcoes99(new Set([opcao.id]), { name: nome, origemNome: 'painel' })
+      notificar('sucesso', `Opção ${opcao.id} agora aparece como "${nome}" no painel.`)
+      return true
+    } catch (e) {
+      notificar('erro', e.message)
+      return false
     }
   }
 
@@ -753,7 +792,8 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
   function caminhoStatus(alvo, loja) {
     const plataforma = loja ? loja.plataforma : lojaAtual?.plataforma
     let caminho
-    if (alvo.tipo === 'opcao') caminho = `/grupos-opcao/${alvo.grupoId}/opcoes/${alvo.id}/status`
+    if (alvo.tipo === 'opcao' && plataforma === '99food') caminho = `/99food/complementos/${encodeURIComponent(alvo.id)}/status`
+    else if (alvo.tipo === 'opcao') caminho = `/grupos-opcao/${alvo.grupoId}/opcoes/${alvo.id}/status`
     else if (plataforma === '99food') caminho = `/99food/itens/${alvo.id}/status`
     else caminho = `/itens/${alvo.id}/status`
     return loja ? `${caminho}?loja=${encodeURIComponent(loja.merchant_id)}` : caminho
@@ -884,6 +924,7 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
 
       const okAqui = new Set(resultados.filter((r) => r.ok && !r.t.loja && r.t.tipo === 'item').map((r) => r.t.id))
       setItens((prev) => prev.map((i) => (okAqui.has(i.itemId) ? { ...i, status } : i)))
+      atualizarOpcoes99(new Set(resultados.filter((r) => r.ok && !r.t.loja && r.t.tipo === 'opcao').map((r) => r.t.id)), { status })
       const ok = resultados.filter((r) => r.ok).length
       const total = resultados.length
       const acao = status === 'UNAVAILABLE' ? 'pausados' : 'reativados'
@@ -1368,6 +1409,25 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
 
   const totalDisponiveis = useMemo(() => itens.filter((i) => i.status === 'AVAILABLE').length, [itens])
   const totalPausados = itens.length - totalDisponiveis
+
+  const eh99 = lojaAtual?.plataforma === '99food'
+  // No 99 todo mundo vê Itens e Complementos; as outras abas são de gestão (e só do iFood).
+  const abasCardapio = podeCriarItem && !celular ? ABAS_CARDAPIO : eh99 ? ABAS_CARDAPIO.filter((a) => a.chave === 'itens' || a.chave === 'complementos') : []
+  const verComplementos99 = eh99 && abaCardapio === 'complementos'
+  const grupos99 = complementos99.loja === lojaAtual?.merchant_id ? complementos99.grupos : null
+  const opcoes99NaBusca = useMemo(() => {
+    const termos = termosBusca(busca)
+    if (!grupos99 || !termos.length) return []
+    const porId = new Map()
+    grupos99.forEach((gr) => gr.options.forEach((o) => porId.set(o.id, o)))
+    return [...porId.values()].filter((o) => bateNoNome({ nome: o.name, codigo_pdv: o.externalCode }, termos))
+  }, [grupos99, busca])
+
+  const precisaComplementos99 = eh99 && view === 'catalogo' && !carregando && (abaCardapio === 'complementos' || busca.trim().length >= 2)
+  useEffect(() => {
+    if (precisaComplementos99 && !grupos99 && !(complementos99.loja === lojaAtual?.merchant_id && (complementos99.carregando || complementos99.erro))) carregarComplementos99()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [precisaComplementos99, grupos99, lojaAtual?.merchant_id])
 
   const outrasLojas = useMemo(() => lojas.filter((l) => l.merchant_id !== lojaAtual?.merchant_id), [lojas, lojaAtual])
   const pausasPorItem = useMemo(
@@ -2021,10 +2081,10 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
 
               {view === 'catalogo' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                {podeCriarItem && !celular && (
+                {abasCardapio.length > 0 && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12, borderBottom: '1px solid var(--borda)', marginTop: -4 }}>
                   <div role="tablist" aria-label="Seções do cardápio" style={{ display: 'flex', gap: 4, flex: 1, minWidth: 0, overflowX: 'auto', scrollbarWidth: 'none' }}>
-                    {ABAS_CARDAPIO.map((a) => {
+                    {abasCardapio.map((a) => {
                       const ativa = abaCardapio === a.chave
                       return (
                         <button
@@ -2059,7 +2119,7 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
                       )
                     })}
                   </div>
-                    {abaCardapio === 'itens' && (
+                    {abaCardapio === 'itens' && podeCriarItem && !celular && (
                       <Botao variante="primario" onClick={() => setModalNovoItem(true)} style={{ flexShrink: 0, marginBottom: 6 }}>
                         <Plus size={16} />
                         {larguraMain < 820 ? 'Adicionar' : 'Adicionar item'}
@@ -2068,7 +2128,37 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
                   </div>
                 )}
 
-                {!celular && podeCriarItem && abaCardapio !== 'itens' && lojaAtual?.plataforma === '99food' && (
+                {verComplementos99 && (
+                  <Complementos99View
+                    key={lojaAtual?.merchant_id}
+                    grupos={grupos99}
+                    carregando={carregando || complementos99.carregando}
+                    erro={complementos99.erro}
+                    busca={busca}
+                    onBusca={setBusca}
+                    onRecarregar={carregarComplementos99}
+                    executando={executandoMassa}
+                    podeNomear={podeCriarItem}
+                    onNomear={nomearComplemento99}
+                    onPausar={(alvo) => abrirPausar([{ ...alvo, marcado: true }], { titulo: `Pausar "${alvo.nome}"` })}
+                    onReativar={(alvo) => executarStatusEmLote([alvo], 'AVAILABLE')}
+                  />
+                )}
+
+                {eh99 && abaCardapio === 'itens' && opcoes99NaBusca.length > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, padding: '10px 14px', borderRadius: 12, background: 'var(--input)', border: '1px solid var(--borda)' }}>
+                    <Layers size={16} style={{ color: 'var(--t2)', flexShrink: 0 }} />
+                    <span style={{ flex: 1, minWidth: 180, fontSize: 13.5, color: 'var(--t1)' }}>
+                      Também nos complementos: {opcoes99NaBusca.slice(0, 3).map((o) => o.name).join(', ')}
+                      {opcoes99NaBusca.length > 3 ? ` e mais ${opcoes99NaBusca.length - 3}` : ''}
+                    </span>
+                    <Botao variante="secundario" tamanho="sm" onClick={() => setAbaCardapio('complementos')}>
+                      Ver complementos
+                    </Botao>
+                  </div>
+                )}
+
+                {!celular && podeCriarItem && abaCardapio !== 'itens' && !verComplementos99 && eh99 && (
                   <section style={{ background: 'var(--card)', border: '1px solid var(--borda)', borderRadius: 12, maxWidth: 960 }}>
                     <EstadoVazio
                       icone={<Tags size={22} />}
@@ -2133,7 +2223,7 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
                   </ModalEmbutidoContext.Provider>
                 )}
 
-                {cardapioEmCartoes && (abaCardapio === 'itens' || celular || !podeCriarItem) && (
+                {cardapioEmCartoes && !verComplementos99 && (abaCardapio === 'itens' || celular || !podeCriarItem) && (
                   <CatalogoCelular
                     recuo={celular ? { topo: 12, lado: 16 } : { topo: 0, lado: 0 }}
                     itens={itens}
@@ -2161,7 +2251,7 @@ function Painel({ sessao, onSair, tema, setTema, C }) {
                   />
                 )}
 
-                {!cardapioEmCartoes && (abaCardapio === 'itens' || !podeCriarItem) && (
+                {!cardapioEmCartoes && !verComplementos99 && (abaCardapio === 'itens' || !podeCriarItem) && (
                 <CatalogoView
                   itens={itens}
                   categoriasFiltro={categoriasFiltro}

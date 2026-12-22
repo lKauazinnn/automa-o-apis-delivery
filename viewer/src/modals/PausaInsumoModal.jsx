@@ -12,14 +12,13 @@ import { normalizar } from '../pausas'
 export function PausaInsumoModal({ itens, plataforma, apiFetch, onContinuar, onPausarDireto, executando, onClose }) {
   const [termo, setTermo] = useState('')
   const [grupos, setGrupos] = useState([])
-  const [carregandoGrupos, setCarregandoGrupos] = useState(plataforma !== '99food')
+  const [carregandoGrupos, setCarregandoGrupos] = useState(true)
   const [erroGrupos, setErroGrupos] = useState('')
   const [desmarcados, setDesmarcados] = useState(new Set())
 
   useEffect(() => {
-    if (plataforma === '99food') return
     let cancelado = false
-    apiFetch('/grupos-opcao')
+    apiFetch(plataforma === '99food' ? '/99food/complementos' : '/grupos-opcao')
       .then((g) => !cancelado && setGrupos(g || []))
       .catch((e) => !cancelado && setErroGrupos(e.message))
       .finally(() => !cancelado && setCarregandoGrupos(false))
@@ -38,11 +37,14 @@ export function PausaInsumoModal({ itens, plataforma, apiFetch, onContinuar, onP
 
   const complementos = useMemo(() => {
     if (busca.length < 2) return []
-    return grupos.flatMap((g) =>
+    const achados = grupos.flatMap((g) =>
       (g.options || [])
-        .filter((o) => normalizar(o.name).includes(busca))
+        // No 99: sem ID não dá pra pausar, e o que também é vendido sozinho já está nos pratos.
+        .filter((o) => !o.semIdIntegracao && !o.tambemItem && normalizar(o.name).includes(busca))
         .map((o) => ({ ...o, grupoId: g.id, grupoNome: g.name })),
     )
+    // No 99 a mesma opção se repete em vários grupos com o mesmo ID; pausar uma vez vale pra todos.
+    return [...new Map(achados.map((o) => [o.id, o])).values()]
   }, [grupos, busca])
 
   // O que já está pausado começa desmarcado — pausar de novo só reescreveria o motivo.
@@ -96,13 +98,9 @@ export function PausaInsumoModal({ itens, plataforma, apiFetch, onContinuar, onP
       eyebrow="Pausar por insumo"
       titulo="O que acabou?"
       descricao={
-        plataforma === '99food' ? (
-          'Busca o ingrediente no nome e na descrição dos pratos.'
-        ) : (
-          <>
-            Busca nos pratos <b>e</b> nos complementos — um adicional esquecido vira pedido que a cozinha não faz.
-          </>
-        )
+        <>
+          Busca nos pratos <b>e</b> nos complementos — um adicional esquecido vira pedido que a cozinha não faz.
+        </>
       }
       onClose={onClose}
       rodape={

@@ -3264,7 +3264,14 @@ def catalogo_99food():
                 "semIdIntegracao": sem_id,
             }
         )
-    return jsonify({"itens": itens, "categorias": sorted(set(filter(None, nomes_cat)))})
+    resposta = {"itens": itens, "categorias": sorted(set(filter(None, nomes_cat)))}
+    if not leve and food99.v3_em_cache(app_shop_id):
+        # O v3 já foi lido acima: manda os complementos junto, sem gastar outra leitura do 99.
+        try:
+            resposta["complementos"] = _grupos_opcao_99(app_shop_id)
+        except Exception as exc:
+            logger.warning("Complementos do 99 não foram junto com o cardápio: %s", exc)
+    return jsonify(resposta)
 
 
 def _mensagem_erro_99(exc):
@@ -3337,6 +3344,208 @@ def _exigir_id_99(item_id):
             "só pausa/edita item com ID, e o portal não deixa preencher esse campo. Pause pelo portal "
             "do 99 ou peça pra subir o cardápio da loja pelo painel (aí todo item ganha ID)."
         )
+
+
+# ---- Complementos do 99 (opções dentro dos grupos: bebida, acompanhamento, proteína...) ----
+# O v3 traz os grupos (`modifier_groups`), mas de cada opção vem só o ID e o preço: a maioria não
+# aparece na lista `items`, então fica SEM nome e SEM status. O nome sai, nesta ordem, de: apelido
+# dado no painel, lista `items` do v3, pedidos já recebidos da própria loja (o ID muda de loja pra
+# loja, então pedido de outra loja não serve).
+GRUPO_99 = "99food"  # grupo_id das pausas/apelidos: a opção do 99 vale pra todos os grupos em que está
+_nomes_pedidos_99: dict[str, tuple[float, dict]] = {}
+
+
+def _nomes_opcoes_por_pedidos_99(app_shop_id):
+    """{app_item_id: nome} das opções vistas nos últimos pedidos da loja (nome mais recente vence)."""
+    guardado = _nomes_pedidos_99.get(app_shop_id)
+    if guardado and time.time() - guardado[0] < 600:
+        return guardado[1]
+    if not SUPABASE_CONFIGURADO:
+        return {}
+    try:
+        resp = requests.get(
+            f"{SUPABASE_URL}/rest/v1/pedidos",
+            headers=_supabase_headers(),
+            params={
+                "select": "itens:detalhes_brutos->itens",
+                "merchant_id": f"eq.{app_shop_id}",
+                "order": "recebido_em.desc",
+                "limit": "1000",
+            },
+            timeout=15,
+        )
+        resp.raise_for_status()
+        pedidos = resp.json()
+    except requests.exceptions.RequestException as exc:
+        logger.warning("Complementos do 99: não consegui ler nomes nos pedidos: %s", exc)
+        return {}
+    nomes = {}
+    for pedido in pedidos:
+        for item in pedido.get("itens") or []:
+            for c in item.get("complementos") or []:
+                codigo, nome = str(c.get("codigo_pdv") or "").strip(), str(c.get("nome") or "").strip()
+                if codigo and nome:
+                    nomes.setdefault(codigo, nome)
+    _nomes_pedidos_99[app_shop_id] = (time.time(), nomes)
+    return nomes
+
+
+def _montar_grupos_99(v3, apelidos, nomes_pedidos, pausadas):
+    """Grupos do v3 no formato de /api/grupos-opcao, com nome/status resolvidos por opção.
+    `statusConhecido` False = o 99 não informa o status; vale o que foi pausado pelo painel."""
+    itens = v3.get("items") or []
+    so_opcao = {i["app_item_id"]: i for i in itens if i.get("app_item_id") and not i.get("is_sold_separately")}
+    vendidos = {i["app_item_id"]: i for i in itens if i.get("app_item_id") and i.get("is_sold_separately")}
+    sem_id = [i for i in itens if not i.get("app_item_id") and not i.get("is_sold_separately")]
+    usos = {}
+    for i in itens:
+        for gid in i.get("app_modifier_group_ids") or []:
+            nomes = usos.setdefault(gid, [])
+            if i.get("item_name") and i["item_name"] not in nomes:
+                nomes.append(i["item_name"])
+
+    def opcao(iid, preco, chave):
+        item = so_opcao.get(iid) or vendidos.get(iid)
+        if not iid:
+            # Sem ID só dá pra reconhecer pelo preço, e só se houver um único candidato.
+            iguais = [i for i in sem_id if i.get("price") == preco]
+            item = iguais[0] if len(iguais) == 1 else None
+        nome, origem = None, None
+        for candidato, de in (
+            (apelidos.get(iid) if iid else None, "painel"),
+            ((item or {}).get("item_name"), "99"),
+            (nomes_pedidos.get(iid) if iid else None, "pedidos"),
+        ):
+            if candidato:
+                nome, origem = candidato, de
+                break
+        if item:
+            status = "AVAILABLE" if item.get("status") == 1 else "UNAVAILABLE"
+        else:
+            status = "UNAVAILABLE" if iid in pausadas else "AVAILABLE"
+        return {
+            "id": iid or f"{PREFIXO_SEM_ID_99}{chave}",
+            "name": nome or (f"Opção {iid}" if iid else "Opção sem ID"),
+            "origemNome": origem,
+            "status": status,
+            "statusConhecido": bool(item),
+            "price": {"value": (preco or 0) / 100.0},
+            "externalCode": iid,
+            "semIdIntegracao": not iid,
+            # O mesmo ID também é vendido sozinho: a pausa é pela lista de itens, não por aqui.
+            "tambemItem": iid in vendidos,
+        }
+
+    grupos, usados = [], set()
+    for pos, mg in enumerate(v3.get("modifier_groups") or []):
+        gid_99 = str(mg.get("app_modifier_group_id") or "")
+        gid = gid_99 or f"sem-id-grupo-{pos}"  # grupo do portal pode vir sem ID; não misturar entre si
+        opcoes = []
+        for n, o in enumerate(mg.get("app_mg_items") or []):
+            iid = str(o.get("app_item_id") or "").strip()
+            usados.add(iid)
+            opcoes.append(opcao(iid, o.get("price"), f"{gid}-{n}"))
+        grupos.append({"id": gid, "name": (mg.get("modifier_group_name") or "").strip(" :") or "Grupo sem nome", "usadoEm": usos.get(gid_99, []) if gid_99 else [], "options": opcoes})
+    # Nada do cardápio pode sumir: o que só existe como opção e não está em grupo nenhum entra aqui.
+    soltos = [opcao(iid, i.get("price"), iid) for iid, i in so_opcao.items() if iid not in usados]
+    if soltos:
+        grupos.append({"id": "fora-dos-grupos", "name": "Fora dos grupos", "usadoEm": [], "options": soltos})
+    return grupos
+
+
+def _grupos_opcao_99(app_shop_id):
+    v3 = food99.list_items_v3(app_shop_id, aceitar_reserva=True)
+    apelidos = {
+        linha["option_id"]: linha["nome"]
+        for linha in _complementos("listar", merchant_id=app_shop_id)
+        if linha.get("grupo_id") == GRUPO_99 and linha.get("option_id")
+    }
+    pausadas = set()
+    if SUPABASE_CONFIGURADO:
+        try:
+            abertas = _pausas_rest(
+                "GET",
+                {"select": "alvo_id", "merchant_id": f"eq.{app_shop_id}", "tipo": "eq.opcao", "encerrada_em": "is.null"},
+            )
+            pausadas = {str(p["alvo_id"]) for p in abertas}
+        except requests.exceptions.RequestException as exc:
+            logger.warning("Complementos do 99: não consegui ler as pausas: %s", exc)
+    return _montar_grupos_99(v3, apelidos, _nomes_opcoes_por_pedidos_99(app_shop_id), pausadas)
+
+
+@app.get("/api/99food/complementos")
+@requer_login
+def complementos_99food():
+    app_shop_id = _merchant_id()
+    if not (food99 and FOOD99_CONFIGURADO):
+        return jsonify({"erro": "99Food não configurado no servidor (FOOD99_APP_ID/SECRET)."}), 503
+    try:
+        return jsonify(_grupos_opcao_99(app_shop_id))
+    except Exception as exc:
+        return jsonify({"erro": _mensagem_erro_99(exc)}), 502
+
+
+@app.patch("/api/99food/complementos/<opcao_id>/status")
+@requer_login
+def alterar_status_complemento_99food(opcao_id):
+    _exigir_id_99(opcao_id)
+    dados = request.get_json(silent=True) or {}
+    status = dados.get("status")
+    nome = str(dados.get("nome", "")).strip()
+    motivo = str(dados.get("motivo", "")).strip()[:MOTIVO_MAX]
+    if status not in ("AVAILABLE", "UNAVAILABLE"):
+        raise ValueError("status deve ser AVAILABLE ou UNAVAILABLE")
+    minutos = _prazo_pausa(dados) if status == "UNAVAILABLE" else None
+    app_shop_id = _merchant_id()
+    if not (food99 and FOOD99_CONFIGURADO):
+        return jsonify({"erro": "99Food não configurado no servidor."}), 503
+    try:
+        food99.update_item_status(app_shop_id, opcao_id, disponivel=(status == "AVAILABLE"))
+    except Exception as exc:
+        return jsonify({"erro": _mensagem_erro_99(exc)}), 502
+    _registrar_mudanca_pausa(
+        app_shop_id, "99food", "opcao", opcao_id, status, g.usuario["nome"], nome, opcao_id,
+        grupo_id=GRUPO_99, minutos=minutos, motivo=motivo,
+    )
+    registrar_auditoria(
+        g.usuario["nome"],
+        "pausar_opcao" if status == "UNAVAILABLE" else "despausar_opcao",
+        item_id=opcao_id,
+        nome=nome,
+        codigo_pdv=opcao_id,
+        detalhe="99Food" + (f" · {_descrever_pausa(motivo, minutos)}" if status == "UNAVAILABLE" else ""),
+    )
+    return jsonify({"id": opcao_id, "status": status, "minutos": minutos})
+
+
+@app.patch("/api/99food/complementos/<opcao_id>/nome")
+@requer_papel(*PAPEIS_QUE_PODEM_CRIAR_ITEM)
+def nomear_complemento_99food(opcao_id):
+    """Apelido da opção SÓ no painel (o 99 não devolve o nome dela). Não muda nada no 99."""
+    _exigir_id_99(opcao_id)
+    nome = str((request.get_json(silent=True) or {}).get("nome", "")).strip()[:80]
+    if not nome:
+        raise ValueError("Informe o nome")
+    if not SUPABASE_CONFIGURADO:
+        raise RuntimeError("Supabase não configurado no servidor")
+    app_shop_id = _merchant_id()
+    resp = requests.post(
+        f"{SUPABASE_URL}/rest/v1/complementos",
+        headers={**_supabase_headers(), "Prefer": "resolution=merge-duplicates"},
+        json={
+            "product_id": f"99:{app_shop_id}:{opcao_id}",
+            "option_id": opcao_id,
+            "merchant_id": app_shop_id,
+            "grupo_id": GRUPO_99,
+            "nome": nome,
+            "codigo_pdv": opcao_id,
+            "atualizado_em": _agora_iso(),
+        },
+        timeout=10,
+    )
+    resp.raise_for_status()
+    registrar_auditoria(g.usuario["nome"], "editar_opcao", item_id=opcao_id, nome=nome, codigo_pdv=opcao_id, detalhe="99Food · nome só no painel")
+    return jsonify({"id": opcao_id, "nome": nome})
 
 
 @app.patch("/api/99food/itens/<item_id>/status")
